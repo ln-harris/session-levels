@@ -1,0 +1,142 @@
+//@version=6
+// © Lindsey H
+indicator("Session Liquidity Levels V3", overlay=true, max_lines_count=50, max_labels_count=50)
+
+// ─── SESSION SETTINGS ───
+tz = "America/New_York"
+
+nySession = input.session("0930-1600", "New York Session", group="Sessions")
+onSession = input.session("1800-0800", "Overnight Session", group="Sessions")
+
+liveON = input.bool(true, "Show Developing Overnight Range", group="Sessions")
+liveNY = input.bool(true, "Show Developing NY Range", group="Sessions")
+
+// ─── VISIBILITY ───
+showPD = input.bool(true, "Show PDH / PDL", group="Visibility")
+showON = input.bool(true, "Show ONH / ONL", group="Visibility")
+showNY = input.bool(true, "Show NYH / NYL", group="Visibility")
+showPrice = input.bool(true, "Show Prices", group="Visibility")
+
+// ─── COLORS ───
+pdhColor = input.color(color.purple, "PDH", group="Colors")
+pdlColor = input.color(color.purple, "PDL", group="Colors")
+onhColor = input.color(color.blue, "ONH", group="Colors")
+onlColor = input.color(color.blue, "ONL", group="Colors")
+nyhColor = input.color(color.orange, "NYH", group="Colors")
+nylColor = input.color(color.orange, "NYL", group="Colors")
+
+// ─── APPEARANCE ───
+lineWidth = input.int(1, "Line Width", minval=1, maxval=4, group="Appearance")
+styleInput = input.string("Dashed", "Line Style", options=["Solid", "Dashed", "Dotted"], group="Appearance")
+labelOffset = input.int(5, "Label Offset", minval=1, maxval=50, group="Appearance")
+
+lineStyle = switch styleInput
+    "Solid" => line.style_solid
+    "Dotted" => line.style_dotted
+    => line.style_dashed
+
+// ─── SESSION DETECTION ───
+inNY = not na(time(timeframe.period, nySession, tz))
+inON = not na(time(timeframe.period, onSession, tz))
+
+newNY = inNY and not inNY[1]
+endNY = not inNY and inNY[1]
+
+newON = inON and not inON[1]
+endON = not inON and inON[1]
+
+// ─── STORAGE ───
+var float nyHigh = na
+var float nyLow = na
+
+var float completedNYHigh = na
+var float completedNYLow = na
+
+var float prevHigh = na
+var float prevLow = na
+
+var float onHigh = na
+var float onLow = na
+
+var float completedONHigh = na
+var float completedONLow = na
+
+// ─── NEW YORK TRACKING ───
+if newNY
+    prevHigh := completedNYHigh
+    prevLow := completedNYLow
+    nyHigh := high
+    nyLow := low
+
+if inNY
+    nyHigh := na(nyHigh) ? high : math.max(nyHigh, high)
+    nyLow := na(nyLow) ? low : math.min(nyLow, low)
+
+if endNY
+    completedNYHigh := nyHigh
+    completedNYLow := nyLow
+
+// ─── OVERNIGHT TRACKING ───
+if newON
+    onHigh := high
+    onLow := low
+
+if inON
+    onHigh := na(onHigh) ? high : math.max(onHigh, high)
+    onLow := na(onLow) ? low : math.min(onLow, low)
+
+if endON
+    completedONHigh := onHigh
+    completedONLow := onLow
+
+// ─── SELECT DISPLAY LEVELS ───
+displayONH = inON and liveON ? onHigh : completedONHigh
+displayONL = inON and liveON ? onLow : completedONLow
+
+displayNYH = inNY and liveNY ? nyHigh : completedNYHigh
+displayNYL = inNY and liveNY ? nyLow : completedNYLow
+
+// ─── DRAW LEVELS ───
+drawLevel(float price, string name, color clr, bool visible) =>
+    var line ln = na
+    var label lb = na
+
+    if barstate.islast
+        if not na(ln)
+            line.delete(ln)
+        if not na(lb)
+            label.delete(lb)
+
+        if visible and not na(price)
+            ln := line.new(
+                 math.max(0, bar_index - 100),
+                 price,
+                 bar_index + labelOffset,
+                 price,
+                 extend=extend.left,
+                 color=clr,
+                 style=lineStyle,
+                 width=lineWidth)
+
+            labelText = showPrice ?
+                 name + "  " + str.tostring(price, format.mintick) :
+                 name
+
+            lb := label.new(
+                 bar_index + labelOffset,
+                 price,
+                 labelText,
+                 style=label.style_label_left,
+                 color=color.new(clr, 85),
+                 textcolor=clr,
+                 size=size.small)
+
+// ─── DISPLAY ───
+drawLevel(prevHigh, "PDH", pdhColor, showPD)
+drawLevel(prevLow, "PDL", pdlColor, showPD)
+
+drawLevel(displayONH, "ONH", onhColor, showON)
+drawLevel(displayONL, "ONL", onlColor, showON)
+
+drawLevel(displayNYH, "NYH", nyhColor, showNY)
+drawLevel(displayNYL, "NYL", nylColor, showNY)
